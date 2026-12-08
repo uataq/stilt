@@ -1,8 +1,8 @@
 #!/bin/bash
 # Checks that check_met_coverage reads the time steps of ARL files from their
 # index records and refuses a run the files do not cover: a missing step at
-# either end, a gap between steps, a file cut off partway, and a file that is
-# not ARL. The files are small ARL files written here, with one level of two
+# either end (with hourly and 3-hourly steps), a gap between steps, a file cut
+# off partway, and a file that is not ARL. The files are small ARL files written here, with one level of two
 # variables on a 20 x 20 grid (or 1020 x 3, to read the grid's thousands).
 set -e
 
@@ -76,7 +76,33 @@ stopifnot(says(msg, 'at or after 2016-10-08 05:30'))
 # A backward run that starts before the first step
 msg <- check_met_coverage(f2, '2016-10-08 08:00:00', -3)
 stopifnot(says(msg, 'at or before 2016-10-08 05:00'))
+# A run that ends on the last (or, backward, the first) step of its only file
+# needs no other file, and one that ends between two files needs both
+stopifnot(
+  is.null(check_met_coverage(f1, '2016-10-08 01:00:00', 4)),
+  is.null(check_met_coverage(f2, '2016-10-08 09:00:00', -3)),
+  is.null(check_met_coverage(c(f1, f2), '2016-10-08 01:00:00', 4.5)),
+  is.null(check_met_coverage(c(f1, f2), '2016-10-08 08:30:00', -3))
+)
 message('ends: ok')
+
+# The same with 3-hourly steps in daily files: a run that ends after a file's
+# last step (21:00) needs the next day's file, one that ends on it does not
+d1 <- file.path(met, 'd1')
+d2 <- file.path(met, 'd2')
+hours3 <- function(from, n) utc(from) + 3 * 3600 * (seq_len(n) - 1)
+write_arl(d1, hours3('2016-10-09 00:00:00', 8))
+write_arl(d2, hours3('2016-10-10 00:00:00', 8))
+stopifnot(
+  is.null(check_met_coverage(d1, '2016-10-09 12:00:00', 9)),
+  says(check_met_coverage(d1, '2016-10-09 12:00:00', 10), 'at or after 2016-10-09 22:00'),
+  is.null(check_met_coverage(c(d1, d2), '2016-10-09 12:00:00', 10)),
+  is.null(check_met_coverage(d1, '2016-10-09 20:00:00', -6)),
+  is.null(check_met_coverage(d2, '2016-10-10 06:00:00', -6)),
+  says(check_met_coverage(d2, '2016-10-10 06:00:00', -7), 'at or before 2016-10-09 23:00'),
+  is.null(check_met_coverage(c(d1, d2), '2016-10-10 06:00:00', -7))
+)
+message('3-hourly steps: ok')
 
 # A time step missing inside a file
 gap <- file.path(met, 'gap')
